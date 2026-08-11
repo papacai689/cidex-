@@ -286,7 +286,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     if let availableUpdate {
       addActionItem(
         "🆕 发现新版本 \(availableUpdate.version)",
-        action: #selector(openAvailableUpdate)
+        action: #selector(openAvailableUpdate),
+        enabled: !operationInFlight && !updateCheckInFlight
       )
       menu.addItem(.separator())
     }
@@ -1058,8 +1059,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
 
   @objc private func checkForUpdates() {
     guard !operationInFlight, !updateCheckInFlight else { return }
-    guard let script = installedScript(named: "check-update-macos.sh")
-      ?? bundledScript(named: "check-update-macos.sh") else {
+    guard let script = bundledScript(named: "check-update-macos.sh")
+      ?? installedScript(named: "check-update-macos.sh") else {
       showError(title: "无法检查更新", message: "更新检查脚本缺失，请重新安装应用。")
       return
     }
@@ -1085,16 +1086,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         return
       }
       if available {
-        let alert = NSAlert()
-        alert.messageText = "发现新版本 \(latest)"
-        alert.informativeText = "当前版本为 \(current)。是否前往 GitHub Releases 下载？"
-        alert.addButton(withTitle: "前往下载")
-        alert.addButton(withTitle: "稍后")
-        self.activateForUserInteraction()
-        if alert.runModal() == .alertFirstButtonReturn,
-           let url = URL(string: "https://github.com/Fei-Away/Codex-Dream-Skin/releases/latest") {
-          NSWorkspace.shared.open(url)
-        }
+        self.confirmVerifiedUpdateDownload(current: current, latest: latest)
       } else {
         self.showInfo(title: "已是最新版本", message: "当前安装的是 \(current)。")
       }
@@ -1106,8 +1098,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
   /// version is seen so a user who dismisses it isn't renotified every day.
   private func performBackgroundUpdateCheck() {
     guard !operationInFlight, !updateCheckInFlight,
-          let script = installedScript(named: "check-update-macos.sh")
-            ?? bundledScript(named: "check-update-macos.sh") else { return }
+          let script = bundledScript(named: "check-update-macos.sh")
+            ?? installedScript(named: "check-update-macos.sh") else { return }
     updateCheckInFlight = true
     ScriptRunner.run(script: script, arguments: ["--json"]) { [weak self] result in
       guard let self else { return }
@@ -1142,9 +1134,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
   private func postUpdateAvailableNotification(version: String, releaseURL: String) {
     let content = UNMutableNotificationContent()
     content.title = "Codex Dream Skin 有新版本"
-    content.body = "\(version) 已发布，点按前往下载页面。"
+    content.body = "\(version) 已发布，点按下载并验证安装包。"
     content.sound = .default
-    content.userInfo = ["releaseURL": releaseURL]
+    content.userInfo = ["version": version, "releaseURL": releaseURL]
     let request = UNNotificationRequest(
       identifier: "dreamskin-update-\(version)",
       content: content,
@@ -1154,9 +1146,106 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
   }
 
   @objc private func openAvailableUpdate() {
-    guard let url = URL(string: availableUpdate?.releaseURL
-      ?? "https://github.com/Fei-Away/Codex-Dream-Skin/releases/latest") else { return }
-    NSWorkspace.shared.open(url)
+    guard let version = availableUpdate?.version else { return }
+    confirmVerifiedUpdateDownload(current: "v\(appVersion)", latest: version)
+  }
+
+  private func confirmVerifiedUpdateDownload(current: String, latest: String) {
+    guard latest.range(
+      of: #"^v[0-9]+\.[0-9]+\.[0-9]+$"#,
+      options: .regularExpression
+    ) != nil else {
+      showError(title: "更新信息无效", message: "GitHub 返回了无法识别的版本号。")
+      return
+    }
+    let alert = NSAlert()
+    alert.messageText = "发现新版本 \(latest)"
+    alert.informativeText = "当前版本为 \(current)。客户端将从精确版本的 GitHub Release 下载 DMG，同时核对资产信息、GitHub SHA-256、SHA256SUMS.txt 和磁盘映像完整性；验证通过后只打开 DMG，不会自动替换应用。"
+    alert.addButton(withTitle: "下载并验证")
+    alert.addButton(withTitle: "稍后")
+    activateForUserInteraction()
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    beginVerifiedUpdateDownload(version: latest)
+  }
+
+  private func beginVerifiedUpdateDownload(version: String) {
+    guard !operationInFlight, !updateCheckInFlight else { return }
+    guard let script = bundledScript(named: "check-update-macos.sh")
+      ?? installedScript(named: "check-update-macos.sh") else {
+      showError(title: "无法下载更新", message: "更新组件缺失，请重新安装应用。")
+      return
+    }
+    operationInFlight = true
+    updateCheckInFlight = true
+    rebuildMenu()
+    ScriptRunner.run(script: script, arguments: ["--json", "--download", version]) { [weak self] result in
+      guard let self else { return }
+      self.operationInFlight = false
+      self.updateCheckInFlight = false
+      self.rebuildMenu()
+      guard result.succeeded,
+            let data = result.output.data(using: .utf8),
+            let object = try? JSONSerialization.jsonObject(with: data),
+            let value = object as? [String: Any],
+            value["latestVersion"] as? String == version,
+            value["updateAvailable"] as? Bool == true,
+            let path = value["downloadPath"] as? String,
+            let expectedDigest = value["downloadSha256"] as? String,
+            expectedDigest.range(of: #"^[0-9a-f]{64}$"#, options: .regularExpression) != nil,
+            let dmgURL = self.validatedDownloadedDMG(path: path, version: version),
+            self.sha256Hex(of: dmgURL) == expectedDigest else {
+        self.showError(
+          title: "更新下载或验证失败",
+          message: self.conciseOutput(
+            result.output,
+            fallback: "未打开任何安装包。请检查网络后重试，或前往 GitHub Releases 手动下载。"
+          )
+        )
+        return
+      }
+      guard NSWorkspace.shared.open(dmgURL) else {
+        self.showError(
+          title: "无法打开已验证的 DMG",
+          message: "安装包保存在：\n\(dmgURL.path)\n请稍后从 Finder 手动打开。"
+        )
+        return
+      }
+      self.showInfo(
+        title: "已验证并打开 DMG",
+        message: "请退出当前 Dream Skin，再把新 App 拖入 Applications 并选择替换。客户端不会自行覆盖应用；主题和图片会继续保留。"
+      )
+    }
+  }
+
+  private func validatedDownloadedDMG(path: String, version: String) -> URL? {
+    let expectedName = "CodexDreamSkin-\(version).dmg"
+    let expectedRoot = homeURL.appendingPathComponent(
+      "Library/Caches/CodexDreamSkin/Updates",
+      isDirectory: true
+    ).standardizedFileURL
+    let url = URL(fileURLWithPath: path).standardizedFileURL
+    guard url.lastPathComponent == expectedName,
+          url.deletingLastPathComponent() == expectedRoot,
+          let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+          values.isRegularFile == true,
+          values.isSymbolicLink != true else {
+      return nil
+    }
+    return url
+  }
+
+  private func sha256Hex(of url: URL) -> String? {
+    do {
+      let handle = try FileHandle(forReadingFrom: url)
+      defer { try? handle.close() }
+      var hasher = SHA256()
+      while let chunk = try handle.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+        hasher.update(data: chunk)
+      }
+      return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    } catch {
+      return nil
+    }
   }
 
   func userNotificationCenter(
@@ -1172,9 +1261,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
     didReceive response: UNNotificationResponse,
     withCompletionHandler completionHandler: @escaping () -> Void
   ) {
-    if let urlString = response.notification.request.content.userInfo["releaseURL"] as? String,
-       let url = URL(string: urlString) {
-      NSWorkspace.shared.open(url)
+    if let version = response.notification.request.content.userInfo["version"] as? String {
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        self.confirmVerifiedUpdateDownload(current: "v\(self.appVersion)", latest: version)
+      }
     }
     completionHandler()
   }
