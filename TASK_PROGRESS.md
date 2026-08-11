@@ -1,5 +1,64 @@
 # Task Progress
 
+## Issue #280：解析前限制回环 CDP JSON 响应（2026-08-11）
+
+- [范围] 在隔离 clone 的 `codex/bound-cdp-json-responses` 分支完成双端
+  CDP discovery 加固；基线为 `upstream/main`
+  `6f789be4570b1d5c9e7e60545f22173195968720`。不修改官方 Codex、
+  `app.asar`、签名或 WindowsApps ACL，不提升版本、不创建 tag/Release，
+  不合并 PR。
+- [开工审计] Issue #280 的 Development 区未关联分支或 PR；GitHub 公共
+  Search API 对 `280 in:title,body` 以及 `/json/list` + `/json/version`
+  的同仓库 PR 搜索均为 0。上游唯一名称含 CDP 的分支
+  `fix/windows-cdp-owl` 是 2026-07-24 的 Windows owl 参数重定向修复，
+  与本任务的有界 JSON discovery 不同范围；用户 fork 的 3 个分支无
+  `280`、`cdp`、`json` 或 `bound` 命中。
+- [计划] 以 `runtime/` 为唯一规范源，通过现有同步工具生成 macOS 和
+  Windows Node 副本；Windows PowerShell 5.1/7 使用原生有界字节流读取。
+  两种实现共享同合同脱敏 fixture，覆盖响应字节、UTF-8、HTTP 状态、
+  redirect、JSON 根类型、项数和已使用字段边界，并保留现有端口、路径、
+  Browser ID、进程 owner 与 renderer 身份校验及错误语义。
+- [门禁] 待运行 runtime 同步检查、双端 Node 全量测试、Windows
+  PowerShell 5.1/7 全量测试、Node/shell/PowerShell 语法、
+  `git diff --check`、变更范围秘密扫描，以及无需关闭或重启正在运行
+  Codex 的安全 start/verify/restore smoke。macOS 原生测试缺口交由 CI。
+- [实现] 新增 `runtime/cdp-discovery.mjs` 作为唯一 CDP discovery 规范源，
+  由同步工具生成 macOS/Windows 副本；Node 端在 JSON.parse 前拒绝
+  redirect、非 2xx、Content-Length 或流式读取超过 256 KiB、非法 UTF-8，
+  并限制 `/json/list` 128 项及已使用字段长度，严格校验 `/json/version`
+  对象与 `webSocketDebuggerUrl`。macOS 当前 upstream 仅在 discovery 路径
+  读取 `/json/list`，因此保留其现有 `/json/version` 不参与路径的架构，
+  但双端共享同一规范源和完整 list/version 合同 fixture。
+- [实现] Windows PowerShell discovery 改用 `HttpWebRequest` 的
+  `AllowAutoRedirect = $false`、声明长度预检、`Stream.Read` 有界字节缓冲、
+  strict UTF-8 和受限 JSON 形状校验；`Get-DreamSkinCdpTargets` 与
+  `Get-DreamSkinCdpBrowserIdentity` 继续 fail-closed 返回空/null，既有
+  owner、端口、Browser ID、WebSocket 路径和 renderer 身份校验未改。
+- [测试] 脱敏 fixture 同时驱动三份 Node module 和 Windows PowerShell
+  5.1 合同测试，覆盖合法 list/version、错误根类型、缺失/错误字段、
+  128/129 target、ID/URL/WebSocket 边界、声明/流式超限、redirect、非
+  2xx、非法 UTF-8 和 malformed JSON；Node parser hook 证明两种超限均在
+  JSON.parse 前失败，redirect 未被跟随。
+- [已验证] Node Windows/Tools 回归 26/26、PowerShell 5.1 全量
+  `run-tests.ps1`（沙箱外）和安装器静态测试通过；PowerShell/Node/shell
+  语法与 BOM 检查、runtime 同步检查通过。PS7、macOS 原生 XCTest/真实
+  signed-runtime smoke 仍交由 CI/维护者环境。
+- [smoke 缺口] 当前 Windows 账户没有已注册的 OpenAI.Codex 安装，且没有
+  正在运行的 Codex 或 Dream Skin engine；为避免无目标启动、创建用户状态
+  或触发重启，未执行 live start/verify/restore。新增本地 loopback fixture
+  合同测试已覆盖可安全执行的 discovery smoke。
+- [环境复核] 随后复跑全量 PowerShell 门禁时发现当前 Codex 会话及其
+  Dream Skin engine 已在运行；该次复跑因现有 live 进程而超时，未终止或
+  重启任何用户进程，也未把该次超时当作通过证据。此前在无此干扰的真实
+  Windows PowerShell 5.1 环境中全量 `run-tests.ps1` 已通过；PS7、macOS
+  原生 XCTest 和 signed-runtime 仍由 CI/维护者环境复核。
+- [当前] 实现与本地适用门禁完成；尚未提交、推送或创建 PR。GitHub 连接器
+  仍不可用，已按技能用公开页面/API/refs 完成重复审计；`gh` keyring
+  token 无效，发布阶段将按 yeet 技能验证并在需要时报告认证阻塞。
+  GitHub 连接器发生传输故障，已按仓库技能回退到公开 GitHub 页面、
+  Search API、远端 refs 与本地 Git。`gh` 已安装但 keyring token 当前失效；
+  推送前将另行验证 Git 凭据，若不可用则作为真实发布阻塞报告。
+
 ## Client release v1.5.12 (2026-08-08)
 
 - [scope] Reviewed and merged 10 pending community/self PRs that had accumulated

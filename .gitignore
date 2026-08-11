@@ -18,6 +18,9 @@ runtime/*
 !runtime/safe-css-validator.mjs
 !runtime/theme-package-validator.mjs
 !runtime/validate-safe-css-file.mjs
+!runtime/cdp-discovery.mjs
+!runtime/fixtures/
+!runtime/fixtures/cdp-discovery-cases.json
 
 # local agent context
 TASK_PROGRESS.md
