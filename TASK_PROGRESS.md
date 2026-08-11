@@ -52,12 +52,13 @@
   重启任何用户进程，也未把该次超时当作通过证据。此前在无此干扰的真实
   Windows PowerShell 5.1 环境中全量 `run-tests.ps1` 已通过；PS7、macOS
   原生 XCTest 和 signed-runtime 仍由 CI/维护者环境复核。
-- [当前] 实现与本地适用门禁完成；尚未提交、推送或创建 PR。GitHub 连接器
-  仍不可用，已按技能用公开页面/API/refs 完成重复审计；`gh` keyring
-  token 无效，发布阶段将按 yeet 技能验证并在需要时报告认证阻塞。
-  GitHub 连接器发生传输故障，已按仓库技能回退到公开 GitHub 页面、
-  Search API、远端 refs 与本地 Git。`gh` 已安装但 keyring token 当前失效；
-  推送前将另行验证 Git 凭据，若不可用则作为真实发布阻塞报告。
+- [发布] 中文提交 `f6ae961427dd96755d19b43b128fd6685a6e9bcc`
+  已推送到 `origin/codex/bound-cdp-json-responses`，远端 SHA 已核对一致；
+  Draft PR #356 已创建并指向 `main`。GitHub 连接器创建 PR 返回 403，已按
+  yeet 技能回退到已登录 `gh` CLI；未合并、未 Ready、未创建 tag/Release。
+- [CI 阻塞] PR #356 的 Actions run `31490204781` 为 `action_required`，
+  没有 jobs；尝试批准时 GitHub 返回需要仓库 admin 权限。当前用户 token
+  无法替上游维护者批准 fork PR 工作流，因此在 CI 获得批准并通过前不转 Ready。
 
 ## Client release v1.5.12 (2026-08-08)
 
