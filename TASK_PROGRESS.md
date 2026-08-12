@@ -55,6 +55,35 @@
   workflow, verify tag/assets/checksums/public status, and reply to #352 without
   closing it until the reporter confirms the field fix.
 
+## Issue #235 Windows Chromium 136+ CDP profile compatibility (2026-08-12)
+
+- [rebased and committed] Branch `fix/windows-owl-cdp-compat` is based on
+  current `origin/main@95423d8` / tag `v1.5.14`; functional commit `2682d1b`
+  supplies the persistent,
+  non-default `%LOCALAPPDATA%\CodexDreamSkin\cdp-profile` required by Chromium
+  136+ whenever the caller did not explicitly provide `-ProfilePath`.
+- [root cause verified] Current host runs Store Codex `26.803.10989.0` with
+  Chromium `151.0.7922.76`. Port-only launch produced no endpoint; the same exact
+  signed Store executable with an isolated `--user-data-dir` exposed a loopback
+  Browser WebSocket and the `app://-/index.html` renderer.
+- [real injection verified] Repository injector 1.5.13 connected to the isolated
+  renderer on port 9348, installed the active theme, reported `stylePresent:
+  true`, recognized shell/sidebar/main, and returned `pass: true`. Only probe-
+  created PIDs were stopped afterward; the existing Codex session was preserved.
+- [regression added] The failed-start fixture now asserts one exact managed
+  `--user-data-dir` argument and verifies the directory exists before launch.
+  Focused red/green execution passes after the implementation.
+- [tests passed] On the rebased v1.5.14 tree, full
+  `windows/tests/run-tests.ps1` passed with production process-identity checks
+  enabled in 301 seconds; the focused managed-profile regression, both Node
+  syntax checks, and `git diff --check origin/main...HEAD` also passed.
+- [pushed / draft PR open] Fork `cjmarklll/Codex-Dream-Skin` now exists and the
+  tested branch is pushed. Draft PR #363 targets upstream `main`:
+  `https://github.com/Fei-Away/Codex-Dream-Skin/pull/363`.
+- [next] Require exact-head CI and maintainer review before merge. This task does
+  not authorize merging, versioning, tagging, releasing, or closing #235 before
+  field confirmation.
+
 ## Issue #354 Windows failed-start appearance recovery (2026-08-12)
 
 - [current local implementation] All prior independent-audit findings are
